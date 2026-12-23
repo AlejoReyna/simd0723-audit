@@ -1,0 +1,93 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # also tries the upload to code scanning, see below
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22]
+        include:
+          - { os: ubuntu-latest, node: 24 }
+          - { os: ubuntu-latest, node: 26 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # Packs the tarball, installs it in another directory and repeats the CLI suites on that copy.
+      - run: npm run test:package
+        if: success() || failure()
+
+  # The tests need a newer Node 22 than the package does, so this runs only the package.
+  oldest-node:
+    name: Package on Node 22.0.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm pack --pack-destination "$RUNNER_TEMP"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.0.0
+      - name: Install the package and audit the fixtures
+        run: |
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npm init --yes > /dev/null
+          npm install --no-audit --no-fund "$RUNNER_TEMP"/simd0723-audit-*.tgz
+          audit() { ./node_modules/.bin/simd0723-audit "$@" --format json > report.json; }
+          code=0; audit "$GITHUB_WORKSPACE/test/fixtures/affected" || code=$?
+          test "$code" -eq 1
+          grep -q '"file": ".*\.rs"' report.json
+          grep -q '"file": ".*\.ts"' report.json
+          audit "$GITHUB_WORKSPACE/test/fixtures/unaffected"
+
+  # Only when started by hand, because it leaves alerts about test code in the Security tab.
+  code-scanning:
+    name: Upload to code scanning
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Audit one fixture
+        run: |
+          code=0; node dist/cli.js test/fixtures/affected/web3js/src/versioned.ts --format sarif > simd0723.sarif || code=$?
+          test "$code" -eq 1
+      - uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: simd0723.sarif
+          category: fixture
