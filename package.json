@@ -1,0 +1,56 @@
+{
+  "name": "simd0723-audit",
+  "version": "0.1.0",
+  "description": "Finds code in Solana repositories that breaks when SIMD-0723 removes durable nonce transactions.",
+  "license": "MIT",
+  "author": "Alexis Reyna",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AlejoReyna/simd0723-audit.git"
+  },
+  "homepage": "https://github.com/AlejoReyna/simd0723-audit#readme",
+  "bugs": "https://github.com/AlejoReyna/simd0723-audit/issues",
+  "type": "module",
+  "bin": {
+    "simd0723-audit": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "grammars"
+  ],
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:package": "node --test \"test/package/*.test.ts\"",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run typecheck && npm test && npm run test:package"
+  },
+  "keywords": [
+    "solana",
+    "simd-0723",
+    "durable-nonce",
+    "static-analysis",
+    "sarif"
+  ],
+  "dependencies": {
+    "picomatch": "^4.0.7",
+    "ts-morph": "^29.1.0",
+    "web-tree-sitter": "^0.27.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/picomatch": "^4.0.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "typescript": "^7.1.2"
+  }
+}
